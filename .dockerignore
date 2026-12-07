@@ -1,6 +1,7 @@
 # Filter build context before it reaches the daemon
 .git
 .github
+.cursor
 k8s
 secrets
 .env
