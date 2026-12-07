@@ -1,0 +1,45 @@
+# PR touches k8s/ → helm lint + template (catch broken charts before merge)
+name: chart-validation
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+    paths:
+      - "k8s/**"
+      - ".github/workflows/chart-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: azure/setup-helm@v5
+
+      - name: helm lint
+        run: |
+          {
+            echo '### Helm lint'
+            echo '```'
+            helm lint ./k8s
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: helm template
+        run: |
+          # Render first so a failed template doesn't leave a half-written summary
+          helm template echo-pong ./k8s > /tmp/manifests.yaml
+          {
+            echo '### Helm template'
+            echo '```yaml'
+            cat /tmp/manifests.yaml
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: helm-template
+          path: /tmp/manifests.yaml

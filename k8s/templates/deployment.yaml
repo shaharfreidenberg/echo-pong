@@ -1,0 +1,94 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "echo-pong.labels" . | nindent 4 }}
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      {{- include "echo-pong.labels" . | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    # Stay available during rollout
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        {{- include "echo-pong.labels" . | nindent 8 }}
+    spec:
+      # Created at apply time — not committed (PAT with read:packages)
+      imagePullSecrets:
+        - name: {{ .Values.secrets.imagePullSecretName }}
+      # Soft preference for ARM64 ("preferred", not required)
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/arch
+                    operator: In
+                    values:
+                      - arm64
+      containers:
+        - name: {{ .Release.Name }}
+          image: "ghcr.io/shaharfreidenberg/echo-pong:{{ .Values.image.tag }}"
+          ports:
+            - containerPort: {{ .Values.port }}
+              name: http # Service + probes target this name
+          env:
+            - name: PORT
+              value: {{ .Values.port | quote }}
+            - name: SECRET_FILE_PATH
+              value: /secrets/token
+          volumeMounts:
+            - name: app-secret
+              mountPath: /secrets
+              readOnly: true
+          # Small static Go binary — requests for scheduling; limits cap runaway
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            runAsNonRoot: true              # fail start if process would be root
+            runAsUser: 65532                # distroless :nonroot UID
+            allowPrivilegeEscalation: false # blocks gaining extra privileges beyond the pod’s UID
+            readOnlyRootFilesystem: true    # filesystem isolation; secret is a separate mount
+            capabilities:
+              drop:
+                - ALL                       # drop all Linux capabilities
+          # App sleeps 10s before listen — wait before probing
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 12
+            periodSeconds: 5
+            timeoutSeconds: 1
+            successThreshold: 1
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 12
+            periodSeconds: 10
+            timeoutSeconds: 1
+            successThreshold: 1
+            failureThreshold: 3
+      volumes:
+        - name: app-secret
+          secret:
+            secretName: {{ .Values.secrets.appSecretName }}
+            items:
+              - key: token
+                path: token

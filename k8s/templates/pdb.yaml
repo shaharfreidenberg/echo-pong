@@ -1,0 +1,11 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  # Keep at least one Ready pod during voluntary disruptions (drain / upgrades)
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "echo-pong.labels" . | nindent 6 }}

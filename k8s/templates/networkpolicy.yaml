@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "echo-pong.labels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  # Only from the Minikube ingress controller (no direct pod exposure)
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        # Named port on the pod (must match containerPort name in the Deployment)
+        - protocol: TCP
+          port: http
+  # No egress rules → deny all pod egress (app doesn't call out).
+  # Image pulls are kubelet → registry, not covered by this policy.
