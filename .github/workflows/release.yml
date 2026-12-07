@@ -1,0 +1,91 @@
+# Tag → image (Trivy → GHCR) + binaries (GoReleaser), parallel jobs
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # GoReleaser → GitHub Release
+  packages: write # GHCR push
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  image-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v4
+
+      # GHCR requires lowercase image names
+      - name: Image name
+        id: image
+        run: echo "name=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ steps.image.outputs.name }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{raw}}
+            type=raw,value=latest
+
+      # Gate before push; amd64-only because load can't import multi-arch
+      - name: Build image for scan
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: echo-pong:scan
+
+      - name: Trivy (CRITICAL/HIGH gate)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: echo-pong:scan
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+
+      # QEMU so Buildx can emit linux/arm64 on the amd64 runner
+      - uses: docker/setup-qemu-action@v4
+
+      # Workflow-provided token — not a repo secret you create
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  binary-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # GoReleaser changelog needs full history / prior tags
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false # no go.sum (stdlib-only module)
+
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

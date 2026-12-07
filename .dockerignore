@@ -1,0 +1,8 @@
+# Filter build context before it reaches the daemon
+.git
+.github
+k8s
+secrets
+.env
+.env.*
+*.md

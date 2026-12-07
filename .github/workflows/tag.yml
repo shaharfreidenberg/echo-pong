@@ -1,0 +1,37 @@
+# Push to main (app paths only) → Conventional Commits bump → v* tag (PAT so release.yml runs)
+name: tag
+
+on:
+  push:
+    branches: [main]
+    # Don't cut image/binary releases for docs, chart, or CI-only changes
+    paths:
+      - "main.go"
+      - "go.mod"
+      - "go.sum"
+      - "Dockerfile"
+      - ".dockerignore"
+      - ".goreleaser.yaml"
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # need tags + history to compute the next version
+
+      # TAG_TOKEN = PAT with contents:write. GITHUB_TOKEN can create the tag, but
+      # events from GITHUB_TOKEN do not start other workflows — so release.yml
+      # would never run. A PAT tag push is a normal push and triggers release.yml.
+      - name: Bump tag from Conventional Commits
+        uses: mathieudutour/github-tag-action@v7
+        with:
+          github_token: ${{ secrets.TAG_TOKEN }}
+          release_branches: main
+          default_bump: false # only tag on feat/fix/breaking — not every chore
+          # Same paths when scanning commits since the last tag (ignore unrelated history)
+          path_filter: main.go,go.mod,go.sum,Dockerfile,.dockerignore,.goreleaser.yaml
